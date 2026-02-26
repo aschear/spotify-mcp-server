@@ -28,12 +28,12 @@ interface SpotifySearchResponse {
 // --- Spotify helpers ---
 
 async function getSpotifyToken(): Promise<string> {
-  const clientId = process.env.CLIENT_ID;
-  const clientSecret = process.env.CLIENT_SECRET;
+  const clientId = process.env.SPOTIFY_CLIENT_ID;
+  const clientSecret = process.env.SPOTIFY_CLIENT_SECRET;
 
   if (!clientId || !clientSecret) {
     throw new Error(
-      "CLIENT_ID and CLIENT_SECRET environment variables must be set."
+      "SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET environment variables must be set."
     );
   }
 

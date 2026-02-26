@@ -1,5 +1,6 @@
+import express from "express";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
-import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
@@ -96,72 +97,82 @@ async function searchTopTrack(
   };
 }
 
-// --- MCP server ---
+// --- MCP server factory ---
 
-const server = new Server(
-  { name: "spotify-mcp", version: "1.0.0" },
-  { capabilities: { tools: {} } }
-);
+function createMcpServer(): Server {
+  const server = new Server(
+    { name: "spotify-mcp", version: "1.0.0" },
+    { capabilities: { tools: {} } }
+  );
 
-server.setRequestHandler(ListToolsRequestSchema, async () => ({
-  tools: [
-    {
-      name: "search_spotify",
-      description:
-        "Search Spotify for a track and return the top result's name, artist(s), and external URL.",
-      inputSchema: {
-        type: "object",
-        properties: {
-          query: {
-            type: "string",
-            description:
-              "Search query (e.g. track name, artist, or both like 'Bohemian Rhapsody Queen')",
-          },
-        },
-        required: ["query"],
-      },
-    },
-  ],
-}));
-
-server.setRequestHandler(CallToolRequestSchema, async (request) => {
-  const { name, arguments: args } = request.params;
-
-  if (name !== "search_spotify") {
-    throw new Error(`Unknown tool: ${name}`);
-  }
-
-  const { query } = args as { query: string };
-
-  if (!query || typeof query !== "string") {
-    throw new Error("The 'query' argument is required and must be a string.");
-  }
-
-  const track = await searchTopTrack(query);
-
-  return {
-    content: [
+  server.setRequestHandler(ListToolsRequestSchema, async () => ({
+    tools: [
       {
-        type: "text",
-        text: [
-          `Track:  ${track.name}`,
-          `Artist: ${track.artist}`,
-          `URL:    ${track.url}`,
-        ].join("\n"),
+        name: "search_spotify",
+        description:
+          "Search Spotify for a track and return the top result's name, artist(s), and external URL.",
+        inputSchema: {
+          type: "object",
+          properties: {
+            query: {
+              type: "string",
+              description:
+                "Search query (e.g. track name, artist, or both like 'Bohemian Rhapsody Queen')",
+            },
+          },
+          required: ["query"],
+        },
       },
     ],
-  };
-});
+  }));
 
-// --- Entry point ---
+  server.setRequestHandler(CallToolRequestSchema, async (request) => {
+    const { name, arguments: args } = request.params;
 
-async function main() {
-  const transport = new StdioServerTransport();
-  await server.connect(transport);
-  console.error("Spotify MCP server running on stdio");
+    if (name !== "search_spotify") {
+      throw new Error(`Unknown tool: ${name}`);
+    }
+
+    const { query } = args as { query: string };
+
+    if (!query || typeof query !== "string") {
+      throw new Error("The 'query' argument is required and must be a string.");
+    }
+
+    const track = await searchTopTrack(query);
+
+    return {
+      content: [
+        {
+          type: "text",
+          text: [
+            `Track:  ${track.name}`,
+            `Artist: ${track.artist}`,
+            `URL:    ${track.url}`,
+          ].join("\n"),
+        },
+      ],
+    };
+  });
+
+  return server;
 }
 
-main().catch((err) => {
-  console.error("Fatal error:", err);
-  process.exit(1);
+// --- HTTP server ---
+
+const app = express();
+app.use(express.json());
+
+app.post("/mcp", async (req, res) => {
+  const transport = new StreamableHTTPServerTransport({
+    sessionIdGenerator: undefined, // stateless mode — safe for serverless hosts
+  });
+  const server = createMcpServer();
+  await server.connect(transport);
+  await transport.handleRequest(req, res, req.body);
+});
+
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, () => {
+  console.error(`Spotify MCP server listening on port ${PORT}`);
 });
